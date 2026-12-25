@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blackhole Motion VFX</title>
+  <style>
+    :root {
+      --beat: 0;
+      --mx: 0deg;
+      --my: 0deg;
+      --blur-radial: 6px;
+      --glass-blur: 14px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #040508;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      perspective: 1200px;
+      overflow: hidden;
+      pointer-events: none; /* Đảm bảo không có phần tử nào đóng vai trò nút */
+    }
+
+    /* Layer 1: Hố đen nền mờ + Spin/Radial Blur */
+    .blackhole-wrap {
+      position: absolute;
+      inset: -14%;
+      transform-style: preserve-3d;
+      transform:
+        rotateX(var(--my))
+        rotateY(var(--mx))
+        scale(calc(1.04 + var(--beat) * 0.07));
+      will-change: transform, filter;
+    }
+
+    .blackhole-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.72;
+      filter:
+        blur(var(--blur-radial))
+        saturate(calc(1.15 + var(--beat) * 0.35))
+        contrast(calc(1.05 + var(--beat) * 0.18));
+      animation: spinSlow 28s linear infinite;
+      will-change: transform, filter;
+    }
+
+    /* Giả lập Radial / Spin Blur tỏa từ tâm hố đen */
+    .radial-vfx {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 50% 50%,
+          rgba(0,0,0,0.88) 0%,
+          rgba(0,0,0,0.18) 26%,
+          rgba(0, 210, 255, calc(0.06 + var(--beat) * 0.12)) 48%,
+          rgba(255, 120, 30, calc(0.05 + var(--beat) * 0.14)) 68%,
+          rgba(0, 0, 0, 0.75) 100%);
+      mix-blend-mode: screen;
+      transform: scale(calc(1 + var(--beat) * 0.06));
+      will-change: transform, opacity;
+    }
+
+    /* Canvas hạt năng lượng & sóng xung kích theo nhịp */
+    canvas#vfx-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      mix-blend-mode: screen;
+      will-change: transform;
+    }
+
+    /* Layer trung tâm: Logo (không phải nút) + Chữ đổi từng cái */
+    .center-stack {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 22px;
+      transform: translateZ(60px) scale(calc(1 + var(--beat) * 0.045));
+      will-change: transform;
+    }
+
+    .logo-frame {
+      width: clamp(120px, 22vw, 210px);
+      aspect-ratio: 1 / 1;
+      display: grid;
+      place-items: center;
+      filter:
+        drop-shadow(0 0 calc(14px + var(--beat) * 28px) rgba(0, 229, 255, 0.55))
+        drop-shadow(0 0 calc(8px + var(--beat) * 18px) rgba(255, 138, 43, 0.35));
+    }
+
+    .logo-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      mix-blend-mode: screen; /* Tách nền đen của logo */
+      transform: scale(calc(0.96 + var(--beat) * 0.11));
+      will-change: transform;
+    }
+
+    .ticker-wrap {
+      position: relative;
+      height: 54px;
+      display: grid;
+      place-items: center;
+      padding: 0 24px;
+    }
+
+    .ticker-text {
+      color: #ffffff;
+      font-size: clamp(22px, 4.2vw, 42px);
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-shadow:
+        0 0 18px rgba(0, 225, 255, 0.65),
+        0 2px 16px rgba(0, 0, 0, 0.9);
+      opacity: 1;
+      transform: translateY(0) scale(calc(1 + var(--beat) * 0.03));
+      filter: blur(0px);
+      transition:
+        opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        filter 0.24s ease;
+      will-change: transform, opacity, filter;
+    }
+
+    .ticker-text.is-switching {
+      opacity: 0;
+      transform: translateY(-10px) scale(1.06);
+      filter: blur(10px);
+    }
+
+    /* Layer 2 (lớp khung thứ 2 bên trên): Gaussian + Lens/Iris Blur overlay */
+    .top-blur-frame {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      pointer-events: none;
+      backdrop-filter: blur(calc(var(--glass-blur) - var(--beat) * 4px)) saturate(1.25);
+      -webkit-backdrop-filter: blur(calc(var(--glass-blur) - var(--beat) * 4px)) saturate(1.25);
+      /* Mặt nạ Iris/Lens: vùng giữa trong hơn để thấy rõ logo & chữ, viền mờ sâu */
+      mask-image: radial-gradient(circle at 50% 50%, transparent 18%, rgba(0,0,0,0.55) 52%, #000 100%);
+      -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 18%, rgba(0,0,0,0.55) 52%, #000 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.72);
+    }
+
+    /* Viền khung thứ 2 mảnh tạo cảm giác viewfinder / glass HUD */
+    .hud-border {
+      position: fixed;
+      inset: 18px;
+      z-index: 6;
+      pointer-events: none;
+      border-radius: 26px;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      background: linear-gradient(135deg, rgba(255,255,255,0.04), transparent 35%, rgba(0,225,255,0.03));
+    }
+
+    /* Nhạc YouTube ẩn hoàn toàn (không phải nút) */
+    .yt-hidden {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      left: -9999px;
+      top: -9999px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <div class="blackhole-wrap">
+      <img
+        id="blackhole-img"
+        class="blackhole-img"
+        src="1000053300.jpg"
+        alt="Blackhole"
+        decoding="async"
+      />
+      <div class="radial-vfx"></div>
+    </div>
+
+    <canvas id="vfx-canvas"></canvas>
+
+    <div class="center-stack">
+      <div class="logo-frame">
+        <img
+          id="logo-img"
+          class="logo-img"
+          src="1000028435.png"
+          alt="Logo"
+          decoding="async"
+        />
+      </div>
+
+      <div class="ticker-wrap">
+        <div id="ticker" class="ticker-text">/party/MD1RVXuf</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lớp khung thứ 2 bên trên làm mờ Blur -->
+  <div class="top-blur-frame"></div>
+  <div class="hud-border"></div>
+
+  <!-- Nhạc YouTube (không phải nút) -->
+  <div class="yt-hidden" id="yt-player"></div>
+
+  <script>
+    // 1) Đổi từng dòng chữ lần lượt
+    const lines = [
+      "/party/MD1RVXuf",
+      "@whatdoIdo_45",
+      "@777nnj90"
+    ];
+    const tickerEl = document.getElementById("ticker");
+    let lineIdx = 0;
+
+    setInterval(() => {
+      tickerEl.classList.add("is-switching");
+      setTimeout(() => {
+        lineIdx = (lineIdx + 1) % lines.length;
+        tickerEl.textContent = lines[lineIdx];
+        tickerEl.classList.remove("is-switching");
+      }, 240);
+    }, 2200);
+
+    // 2) Parallax 3D mượt theo chuột / cảm ứng
+    const root = document.documentElement;
+    let targetMx = 0, targetMy = 0, curMx = 0, curMy = 0;
+
+    const onMove = (clientX, clientY) => {
+      const nx = (clientX / window.innerWidth - 0.5) * 2;
+      const ny = (clientY / window.innerHeight - 0.5) * 2;
+      targetMx = nx * 9;
+      targetMy = -ny * 9;
+    };
+
+    window.addEventListener("pointermove", (e) => onMove(e.clientX, e.clientY), { passive: true });
+    window.addEventListener("touchmove", (e) => {
+      if (e.touches[0]) onMove(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+
+    // 3) Nhạc YouTube IFrame API (tự phát khi có tương tác đầu tiên, không có nút)
+    const ytTag = document.createElement("script");
+    ytTag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(ytTag);
+
+    let ytPlayer = null;
+    let musicStarted = false;
+
+    window.onYouTubeIframeAPIReady = function () {
+      ytPlayer = new YT.Player("yt-player", {
+        videoId: "nLZ0MZtLlC4",
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          loop: 1,
+          playlist: "nLZ0MZtLlC4",
+          modestbranding: 1,
+          playsinline: 1
+        },
+        events: {
+          onReady: (e) => {
+            e.target.setVolume(80);
+            e.target.playVideo();
+          }
+        }
+      });
+    };
+
+    const unlockAudio = () => {
+      if (musicStarted) return;
+      musicStarted = true;
+      if (ytPlayer && typeof ytPlayer.playVideo === "function") {
+        ytPlayer.unMute?.();
+        ytPlayer.setVolume?.(80);
+        ytPlayer.playVideo();
+      }
+    };
+    ["pointerdown", "keydown", "touchstart"].forEach((evt) => {
+      window.addEventListener(evt, unlockAudio, { once: true, passive: true });
+    });
+
+    // 4) VFX Canvas (hạt hút vào hố đen + sóng beat FPS cao)
+    const canvas = document.getElementById("vfx-canvas");
+    const ctx = canvas.getContext("2d", { alpha: true });
+    let w = 0, h = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const resize = () => {
+      w = window.innerWidth;
+      h = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+
+    const particles = Array.from({ length: 90 }, () => ({
+      angle: Math.random() * Math.PI * 2,
+      radius: 90 + Math.random() * 520,
+      speed: 0.008 + Math.random() * 0.02,
+      pull: 0.35 + Math.random() * 1.1,
+      size: 1 + Math.random() * 2.4,
+      hue: Math.random() > 0.45 ? 190 : 28
+    }));
+
+    // Nhịp beat (128 BPM ~ 0.46875s/beat)
+    const bpm = 128;
+    const beatPeriod = 60 / bpm;
+    let beatEnergy = 0;
+    let lastBeatStep = -1;
+
+    const frame = (now) => {
+      const t = now * 0.001;
+      const step = Math.floor(t / beatPeriod);
+      const phase = (t % beatPeriod) / beatPeriod;
+
+      if (step !== lastBeatStep) {
+        lastBeatStep = step;
+        beatEnergy = 1.0;
+      } else {
+        beatEnergy *= 0.91;
+      }
+
+      // Mượt parallax
+      curMx += (targetMx - curMx) * 0.08;
+      curMy += (targetMy - curMy) * 0.08;
+
+      const punch = Math.max(beatEnergy, Math.pow(1 - phase, 5) * 0.45);
+      root.style.setProperty("--beat", punch.toFixed(3));
+      root.style.setProperty("--mx", `${curMx.toFixed(2)}deg`);
+      root.style.setProperty("--my", `${curMy.toFixed(2)}deg`);
+
+      // Vẽ hạt & sóng xung kích
+      ctx.clearRect(0, 0, w, h);
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+
+      // Vòng shockwave
+      if (punch > 0.15) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 85 + (1 - punch) * 260, 0, Math.PI * 2);
+        ctx.strokeStyle = `hsla(195, 100%, 65%, ${punch * 0.25})`;
+        ctx.lineWidth = 2 + punch * 3;
+        ctx.stroke();
+      }
+
+      for (const p of particles) {
+        p.angle += p.speed * (1 + punch * 1.4);
+        p.radius -= p.pull * (1 + punch * 2.2);
+        if (p.radius < 45) {
+          p.radius = Math.max(w, h) * 0.55;
+        }
+        const x = cx + Math.cos(p.angle) * p.radius;
+        const y = cy + Math.sin(p.angle) * p.radius;
+        ctx.beginPath();
+        ctx.arc(x, y, p.size * (0.8 + punch * 0.6), 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${p.hue}, 100%, 68%, 0.72)`;
+        ctx.fill();
+      }
+
+      requestAnimationFrame(frame);
+    };
+
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
